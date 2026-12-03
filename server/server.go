@@ -6,13 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/http/httputil"
 	"sync/atomic"
 
 	"github.com/Xe/hythlodaeus/watcher"
 	"github.com/exaring/ja4plus"
 	"github.com/google/uuid"
-	"golang.org/x/net/http2"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -104,23 +102,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Header.Set("X-Scheme", scheme)
 	r.Header.Set("X-HTTP-Protocol", r.Proto)
 
-	backendURL, err := s.routingTable.Load().(*RoutingTable).GetBackend(r.Host, r.URL.Path)
+	route, err := s.routingTable.Load().(*RoutingTable).getRoute(r.Host, r.URL.Path)
 	if err != nil {
 		http.Error(w, "upstream server not found", http.StatusNotFound)
 		return
 	}
-	slog.Info("proxying request", "host", r.Host, "path", r.URL.Path, "backend", backendURL)
-	p := httputil.NewSingleHostReverseProxy(backendURL)
-	if backendURL.Scheme == "https" {
-		p.Transport = &http2.Transport{
-			AllowHTTP: true,
-		}
-	}
-	p.ServeHTTP(w, r)
+	slog.Info("proxying request", "host", r.Host, "path", r.URL.Path, "backend", route.url)
+	route.proxy.ServeHTTP(w, r)
 }
 
 // Update updates the server with new ingress rules.
 func (s *Server) Update(payload *watcher.Payload) {
-	s.routingTable.Store(NewRoutingTable(payload))
+	previous := s.routingTable.Swap(NewRoutingTable(payload)).(*RoutingTable)
+	for _, routes := range previous.backendsByHost {
+		for _, route := range routes {
+			if transport := route.proxy.dedicatedTransport; transport != nil {
+				transport.CloseIdleConnections()
+			}
+		}
+	}
 	s.ready.Set()
 }

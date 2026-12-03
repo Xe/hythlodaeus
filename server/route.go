@@ -1,17 +1,19 @@
 package server
 
 import (
+	"cmp"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Xe/hythlodaeus/watcher"
 	networking "k8s.io/api/networking/v1"
-	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
 const BackendProtocolAnnotation = "kubernetes-simple-ingress-controller/backend-protocol"
@@ -23,34 +25,24 @@ type RoutingTable struct {
 }
 
 type routingTableBackend struct {
-	pathRE *regexp.Regexp
-	url    *url.URL
-}
-
-func newRoutingTableBackend(scheme, path, serviceName, serviceNamespace string, servicePort int) (routingTableBackend, error) {
-	rtb := routingTableBackend{
-		url: &url.URL{
-			Scheme: scheme,
-			Host:   fmt.Sprintf("%s.%s.svc.cluster.local", serviceName, serviceNamespace),
-		},
-	}
-
-	if servicePort != 0 {
-		rtb.url.Host += fmt.Sprintf(":%d", servicePort)
-	}
-
-	var err error
-	if path != "" {
-		rtb.pathRE, err = regexp.Compile(path)
-	}
-	return rtb, err
+	path         string
+	pathType     networking.PathType
+	legacyPathRE *regexp.Regexp
+	url          *url.URL
+	proxy        *backendProxy
 }
 
 func (rtb routingTableBackend) matches(path string) bool {
-	if rtb.pathRE == nil {
-		return true
+	switch rtb.pathType {
+	case networking.PathTypeExact:
+		return path == rtb.path
+	case networking.PathTypePrefix:
+		return rtb.path == "/" || path == rtb.path || strings.HasPrefix(path, rtb.path+"/")
+	case networking.PathTypeImplementationSpecific:
+		return strings.HasPrefix(path, rtb.path)
+	default:
+		return rtb.legacyPathRE != nil && rtb.legacyPathRE.MatchString(path)
 	}
-	return rtb.pathRE.MatchString(path)
 }
 
 // NewRoutingTable creates a new RoutingTable.
@@ -67,103 +59,133 @@ func (rt *RoutingTable) init(payload *watcher.Payload) {
 	if payload == nil {
 		return
 	}
-	for _, ingressPayload := range payload.Ingresses {
-		for _, rule := range ingressPayload.Ingress.Spec.Rules {
-			m, ok := rt.certificatesByHost[rule.Host]
-			if !ok {
-				m = make(map[string]*tls.Certificate)
-				rt.certificatesByHost[rule.Host] = m
+	// Informers do not guarantee list order. Older Ingresses win conflicts;
+	// namespace and name break ties for objects created at the same time.
+	ingresses := slices.Clone(payload.Ingresses)
+	slices.SortFunc(ingresses, func(a, b watcher.IngressPayload) int {
+		return cmp.Or(
+			a.Ingress.CreationTimestamp.Time.Compare(b.Ingress.CreationTimestamp.Time),
+			strings.Compare(a.Ingress.Namespace, b.Ingress.Namespace),
+			strings.Compare(a.Ingress.Name, b.Ingress.Name),
+		)
+	})
+	for _, ingressPayload := range ingresses {
+		ingress := ingressPayload.Ingress
+		for _, rule := range ingress.Spec.Rules {
+			host := normalizeHost(rule.Host)
+			certs := rt.certificatesByHost[host]
+			if certs == nil {
+				certs = make(map[string]*tls.Certificate)
+				rt.certificatesByHost[host] = certs
 			}
-			for _, t := range ingressPayload.Ingress.Spec.TLS {
-				for _, h := range t.Hosts {
-					cert, ok := payload.TLSCertificates[ingressPayload.Ingress.Namespace+"/"+t.SecretName]
-					if ok {
-						m[h] = cert
+			for _, t := range ingress.Spec.TLS {
+				cert := payload.TLSCertificates[ingress.Namespace+"/"+t.SecretName]
+				if cert == nil {
+					continue
+				}
+				for _, name := range t.Hosts {
+					name = normalizeHost(name)
+					if certs[name] == nil {
+						certs[name] = cert
 					}
 				}
 			}
-			rt.addBackend(ingressPayload, rule)
+			if rule.HTTP == nil {
+				if ingress.Spec.DefaultBackend != nil {
+					rt.addPath(host, networking.HTTPIngressPath{Backend: *ingress.Spec.DefaultBackend}, ingressPayload)
+				}
+				continue
+			}
+			for _, path := range rule.HTTP.Paths {
+				rt.addPath(host, path, ingressPayload)
+			}
 		}
+	}
+	for _, backends := range rt.backendsByHost {
+		slices.SortStableFunc(backends, func(a, b routingTableBackend) int {
+			if n := cmp.Compare(len(b.path), len(a.path)); n != 0 {
+				return n
+			}
+			if a.pathType == networking.PathTypeExact && b.pathType != networking.PathTypeExact {
+				return -1
+			}
+			if b.pathType == networking.PathTypeExact && a.pathType != networking.PathTypeExact {
+				return 1
+			}
+			return 0
+		})
 	}
 }
 
-func (rt *RoutingTable) addBackend(ingressPayload watcher.IngressPayload, rule networking.IngressRule) {
-	scheme, ok := ingressPayload.Ingress.Annotations["nginx.ingress.kubernetes.io/backend-protocol"]
-	if !ok {
-		scheme, ok = ingressPayload.Ingress.Annotations[BackendProtocolAnnotation]
+func (rt *RoutingTable) addPath(host string, path networking.HTTPIngressPath, ingressPayload watcher.IngressPayload) {
+	service := path.Backend.Service
+	if service == nil {
+		return
 	}
-	if !ok {
-		scheme = "http"
+	ingress := ingressPayload.Ingress
+	scheme := cmp.Or(ingress.Annotations["nginx.ingress.kubernetes.io/backend-protocol"], ingress.Annotations[BackendProtocolAnnotation], "http")
+	upstream := &url.URL{
+		Scheme: strings.ToLower(scheme),
+		Host:   fmt.Sprintf("%s.%s.svc.cluster.local", service.Name, ingress.Namespace),
 	}
-	scheme = strings.ToLower(scheme)
-
-	if rule.HTTP == nil {
-		if ingressPayload.Ingress.Spec.DefaultBackend != nil {
-			backend := ingressPayload.Ingress.Spec.DefaultBackend
-			if backend.Service == nil {
-				return
-			}
-			rtb, err := newRoutingTableBackend(scheme, "", backend.Service.Name, ingressPayload.Ingress.Namespace,
-				rt.getServicePort(ingressPayload, backend.Service.Name, servicePort(backend.Service.Port)))
-			if err != nil {
-				// this shouldn't happen
-				slog.Error("[unexpected] can't add routing table backend", "err", err)
-				return
-			}
-			rt.backendsByHost[rule.Host] = append(rt.backendsByHost[rule.Host], rtb)
+	port := int(service.Port.Number)
+	if service.Port.Name != "" {
+		port = ingressPayload.ServicePorts[service.Name][service.Port.Name]
+	}
+	backend := routingTableBackend{path: path.Path}
+	if path.PathType == nil {
+		// Keep the historical regexp behavior for legacy paths without a type.
+		re, err := regexp.Compile(path.Path)
+		if err != nil {
+			slog.Error("invalid ingress path", "namespace", ingress.Namespace, "ingress", ingress.Name, "err", err)
+			return
 		}
+		backend.legacyPathRE = re
 	} else {
-		for _, path := range rule.HTTP.Paths {
-			backend := path.Backend
-			if backend.Service == nil {
-				continue
-			}
-			rtb, err := newRoutingTableBackend(scheme, path.Path, backend.Service.Name, ingressPayload.Ingress.Namespace,
-				rt.getServicePort(ingressPayload, backend.Service.Name, servicePort(backend.Service.Port)))
-			if err != nil {
-				slog.Error("can't add routing table backend", "err", err)
-				continue
-			}
-			rt.backendsByHost[rule.Host] = append(rt.backendsByHost[rule.Host], rtb)
+		backend.pathType = *path.PathType
+		if backend.pathType == networking.PathTypePrefix {
+			backend.path = cmp.Or(strings.TrimRight(path.Path, "/"), "/")
 		}
 	}
+	if port == 0 {
+		// Keep ownership of the path while its Service is missing or updating.
+		err := fmt.Errorf("unresolved Service port %s/%s %v", ingress.Namespace, service.Name, service.Port)
+		backend.proxy = &backendProxy{configErr: err}
+	} else {
+		upstream.Host += fmt.Sprintf(":%d", port)
+		backend.url = upstream
+		backend.proxy = newBackendProxy(upstream, ingress.Annotations)
+	}
+	rt.backendsByHost[host] = append(rt.backendsByHost[host], backend)
 }
 
-func servicePort(p networking.ServiceBackendPort) intstr.IntOrString {
-	if p.Name != "" {
-		return intstr.FromString(p.Name)
-	}
-	return intstr.FromInt(int(p.Number))
+func normalizeHost(host string) string {
+	return strings.ToLower(strings.TrimSuffix(host, "."))
 }
 
-func (rt *RoutingTable) getServicePort(ingressPayload watcher.IngressPayload, serviceName string, servicePort intstr.IntOrString) int {
-	if servicePort.Type == intstr.Int && servicePort.IntVal != 0 {
-		return servicePort.IntValue()
+// wildcardHost returns the wildcard that can cover exactly one DNS label.
+func wildcardHost(host string) string {
+	label, suffix, ok := strings.Cut(host, ".")
+	if !ok || label == "" || suffix == "" {
+		return ""
 	}
-	if m, ok := ingressPayload.ServicePorts[serviceName]; ok {
-		return m[servicePort.String()]
-	}
-	return 80
+	return "*." + suffix
 }
 
-func (rt *RoutingTable) matches(sni string, certHost string) bool {
-	for strings.HasPrefix(certHost, "*.") {
-		if idx := strings.IndexByte(sni, '.'); idx >= 0 {
-			sni = sni[idx+1:]
-		} else {
-			return false
-		}
-		certHost = certHost[2:]
-	}
-	return sni == certHost
-}
-
-// GetCertificate gets a certificate.
+// GetCertificate gets a certificate for the host selected by SNI.
 func (rt *RoutingTable) GetCertificate(sni string) (*tls.Certificate, error) {
-	hostCerts, ok := rt.certificatesByHost[sni]
-	if ok {
-		for h, cert := range hostCerts {
-			if rt.matches(sni, h) {
+	host := normalizeHost(sni)
+	wildcard := wildcardHost(host)
+	for _, ruleHost := range []string{host, wildcard} {
+		if ruleHost == "" {
+			continue
+		}
+		certs := rt.certificatesByHost[ruleHost]
+		if cert := certs[host]; cert != nil {
+			return cert, nil
+		}
+		if wildcard != "" {
+			if cert := certs[wildcard]; cert != nil {
 				return cert, nil
 			}
 		}
@@ -171,16 +193,33 @@ func (rt *RoutingTable) GetCertificate(sni string) (*tls.Certificate, error) {
 	return nil, fmt.Errorf("certificate not found for %s", sni)
 }
 
-// GetBackend gets the backend for the given host and path.
-func (rt *RoutingTable) GetBackend(host, path string) (*url.URL, error) {
-	if idx := strings.IndexByte(host, ':'); idx > 0 {
-		host = host[:idx]
+func (rt *RoutingTable) getRoute(host, path string) (*routingTableBackend, error) {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
 	}
-	backends := rt.backendsByHost[host]
-	for _, backend := range backends {
-		if backend.matches(path) {
-			return backend.url, nil
+	host = normalizeHost(host)
+	backends, ok := rt.backendsByHost[host]
+	if !ok {
+		if wildcard := wildcardHost(host); wildcard != "" {
+			backends = rt.backendsByHost[wildcard]
+		}
+	}
+	for i := range backends {
+		if backends[i].matches(path) {
+			return &backends[i], nil
 		}
 	}
 	return nil, errors.New("backend not found")
+}
+
+// GetBackend gets the backend for the given host and path.
+func (rt *RoutingTable) GetBackend(host, path string) (*url.URL, error) {
+	backend, err := rt.getRoute(host, path)
+	if err != nil {
+		return nil, err
+	}
+	if backend.url == nil {
+		return nil, backend.proxy.configErr
+	}
+	return backend.url, nil
 }
