@@ -22,7 +22,7 @@ spec:
         - name: controller
           image: ghcr.io/xe/hythlodaeus
           command: ["/app/bin/hythlodaeus"]
-          args: ["-http-bind=:8080", "-https-bind=:8443", "-config=/etc/hythlodaeus/config.yaml"]
+          args: ["-http-bind=:8080", "-https-bind=:8443", "-management-bind=:9090", "-config=/etc/hythlodaeus/config.yaml"]
           volumeMounts:
             - name: config
               mountPath: /etc/hythlodaeus
@@ -37,9 +37,16 @@ spec:
               containerPort: 8080
             - name: https
               containerPort: 8443
+            - name: management
+              containerPort: 9090
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: management
           readinessProbe:
-            tcpSocket:
-              port: http
+            httpGet:
+              path: /readyz
+              port: management
       volumes:
         - name: config
           configMap:

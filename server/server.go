@@ -3,10 +3,13 @@ package server
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"sync/atomic"
+	"time"
 
 	"github.com/Xe/hythlodaeus/watcher"
 	"github.com/exaring/ja4plus"
@@ -20,7 +23,10 @@ type Server struct {
 	routingTable atomic.Value
 	ja4m         *ja4plus.JA4Middleware
 
-	ready *Event
+	ready    *Event
+	serving  atomic.Bool
+	requests atomic.Uint64
+	updates  atomic.Uint64
 }
 
 // New creates a new Server.
@@ -40,13 +46,34 @@ func New(options ...Option) *Server {
 
 // Run runs the server.
 func (s *Server) Run(ctx context.Context) error {
-	// don't start listening until the first payload
-	s.ready.Wait(ctx)
+	management, err := net.Listen("tcp", s.cfg.managementBind)
+	if err != nil {
+		return fmt.Errorf("listen for health and metrics: %w", err)
+	}
+	return s.run(ctx, management)
+}
 
-	var eg errgroup.Group
-	eg.Go(func() error {
-		srv := http.Server{
-			Addr:      s.cfg.httpsBind,
+func (s *Server) run(ctx context.Context, management net.Listener) error {
+	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		srv := &http.Server{Handler: s.managementHandler(), ReadHeaderTimeout: 5 * time.Second}
+		return serveListener(ctx, srv, management)
+	})
+	group.Go(func() error {
+		s.ready.Wait(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		plain, err := net.Listen("tcp", s.cfg.httpBind)
+		if err != nil {
+			return fmt.Errorf("listen for HTTP: %w", err)
+		}
+		secure, err := net.Listen("tcp", s.cfg.httpsBind)
+		if err != nil {
+			plain.Close()
+			return fmt.Errorf("listen for HTTPS: %w", err)
+		}
+		tlsServer := &http.Server{
 			Handler:   s.ja4m.Wrap(s),
 			ConnState: s.ja4m.ConnStateCallback,
 			TLSConfig: &tls.Config{
@@ -59,30 +86,45 @@ func (s *Server) Run(ctx context.Context) error {
 				},
 			},
 		}
-		slog.Info("starting server", "protocol", "http", "addr", srv.Addr)
-		err := srv.ListenAndServeTLS("", "")
-		if err != nil {
-			return fmt.Errorf("error serving tls: %w", err)
-		}
-		return nil
+		data, dataCtx := errgroup.WithContext(ctx)
+		s.serving.Store(true)
+		defer s.serving.Store(false)
+		data.Go(func() error { return serveListener(dataCtx, &http.Server{Handler: s}, plain) })
+		data.Go(func() error { return serveListener(dataCtx, tlsServer, secure) })
+		return data.Wait()
 	})
-	eg.Go(func() error {
-		srv := http.Server{
-			Addr:    s.cfg.httpBind,
-			Handler: s,
+	return group.Wait()
+}
+
+func serveListener(ctx context.Context, srv *http.Server, ln net.Listener) error {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		drain, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(drain); err != nil {
+			srv.Close()
 		}
-		slog.Info("starting server", "protocol", "https", "addr", srv.Addr)
-		err := srv.ListenAndServe()
-		if err != nil {
-			return fmt.Errorf("error serving non-tls: %w", err)
-		}
-		return nil
 	})
-	return eg.Wait()
+	slog.Info("serving", "address", ln.Addr(), "tls", srv.TLSConfig != nil)
+	var err error
+	if srv.TLSConfig != nil {
+		err = srv.ServeTLS(ln, "", "")
+	} else {
+		err = srv.Serve(ln)
+	}
+	if !stop() {
+		<-done
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }
 
 // ServeHTTP serves an HTTP request.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.requests.Add(1)
 	reqID := uuid.Must(uuid.NewV7()).String()
 
 	ja4 := ja4plus.JA4FromContext(r.Context())
@@ -124,5 +166,6 @@ func (s *Server) Update(payload *watcher.Payload) {
 			}
 		}
 	}
+	s.updates.Add(1)
 	s.ready.Set()
 }

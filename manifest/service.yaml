@@ -13,3 +13,17 @@ spec:
     - name: https
       port: 443
       targetPort: https
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hythlodaeus-management
+spec:
+  type: ClusterIP
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: hythlodaeus
+  ports:
+    - name: management
+      port: 9090
+      targetPort: management

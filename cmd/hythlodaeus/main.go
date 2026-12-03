@@ -5,7 +5,9 @@ import (
 	"flag"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"github.com/Xe/hythlodaeus/server"
 	"github.com/Xe/hythlodaeus/watcher"
@@ -17,9 +19,10 @@ import (
 )
 
 var (
-	configPath = flag.String("config", "", "path to controller configuration YAML")
-	httpBind   = flag.String("http-bind", ":80", "the host:port to bind plain HTTP")
-	httpsBind  = flag.String("https-bind", ":443", "the host:port to bind secure HTTPS")
+	managementBind = flag.String("management-bind", "127.0.0.1:9090", "the host:port for health checks and metrics")
+	configPath     = flag.String("config", "", "path to controller configuration YAML")
+	httpBind       = flag.String("http-bind", ":80", "the host:port to bind plain HTTP")
+	httpsBind      = flag.String("https-bind", ":443", "the host:port to bind secure HTTPS")
 )
 
 func main() {
@@ -35,14 +38,16 @@ func main() {
 		log.Fatalf("can't make kubernetes client: %v", err)
 	}
 
-	s := server.New(server.WithHTTPBind(*httpBind), server.WithHTTPSBind(*httpsBind))
+	s := server.New(server.WithHTTPBind(*httpBind), server.WithHTTPSBind(*httpsBind), server.WithManagementBind(*managementBind))
 	className := ""
 	if !cfg.WatchAllIngressClasses {
 		className = cfg.IngressClassName
 	}
 	w := watcher.New(client, s.Update, watcher.WithIngressClass(className))
 
-	eg, ctx := errgroup.WithContext(context.Background())
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	eg, ctx := errgroup.WithContext(ctx)
 	eg.Go(func() error {
 		return s.Run(ctx)
 	})
