@@ -128,6 +128,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqID := uuid.Must(uuid.NewV7()).String()
 
 	ja4 := ja4plus.JA4FromContext(r.Context())
+	access := newAccessLog(r, reqID, ja4)
+	r = r.WithContext(context.WithValue(r.Context(), accessLogKey{}, access))
+	var status int
+	var written int64
+	completed := false
+	hijacked := false
+	defer func() { access.log(r.Context(), status, written, completed, hijacked) }()
+	w = observeResponse(w, &status, &written, &hijacked)
+	defer func() {
+		if recoverValue := recover(); recoverValue != nil {
+			panic(recoverValue)
+		}
+		completed = true
+	}()
 	r.Header.Del("X-Tls-Fingerprint-Ja4")
 	if ja4 != "" {
 		r.Header.Set("X-Tls-Fingerprint-Ja4", ja4)
@@ -149,10 +163,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "upstream server not found", http.StatusNotFound)
 		return
 	}
+	access.upstreamName = route.upstreamName
+	if route.url != nil {
+		access.backend = route.url.String()
+	}
 	if !route.policy.allow(w, r) {
 		return
 	}
-	slog.Info("proxying request", "host", r.Host, "path", r.URL.Path, "backend", route.url)
 	route.proxy.ServeHTTP(w, r)
 }
 

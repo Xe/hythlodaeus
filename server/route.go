@@ -25,6 +25,7 @@ type RoutingTable struct {
 }
 
 type routingTableBackend struct {
+	upstreamName string
 	path         string
 	pathType     networking.PathType
 	legacyPathRE *regexp.Regexp
@@ -134,7 +135,7 @@ func (rt *RoutingTable) addPath(host string, path networking.HTTPIngressPath, in
 	if service.Port.Name != "" {
 		port = ingressPayload.ServicePorts[service.Name][service.Port.Name]
 	}
-	backend := routingTableBackend{path: path.Path, policy: policy}
+	backend := routingTableBackend{path: path.Path, policy: policy, upstreamName: upstreamName(ingress.Namespace, service.Name, service.Port.Name, service.Port.Number)}
 	if path.PathType == nil {
 		// Keep the historical regexp behavior for legacy paths without a type.
 		re, err := regexp.Compile(path.Path)

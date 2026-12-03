@@ -5,6 +5,7 @@ go 1.27.3
 require (
 	github.com/exaring/ja4plus v0.0.1
 	github.com/facebookgo/flagenv v0.0.0-20160425205200-fcd59fca7456
+	github.com/felixge/httpsnoop v1.0.4
 	github.com/google/uuid v1.6.0
 	github.com/pires/go-proxyproto v0.7.0
 	github.com/tg123/go-htpasswd v1.2.5

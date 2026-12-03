@@ -130,6 +130,7 @@ func newBackendProxy(backend *url.URL, annotations map[string]string) *backendPr
 	p := &backendProxy{handler: httputil.NewSingleHostReverseProxy(&target)}
 	p.handler.Transport = transport
 	p.handler.ErrorHandler = proxyError
+	p.handler.ModifyResponse = observeUpstreamResponse
 
 	var err error
 	if v, ok := annotations["nginx.ingress.kubernetes.io/proxy-body-size"]; ok {
@@ -204,6 +205,10 @@ func (p *backendProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.readTimeout {
 		r = withUpstreamReadTimeout(r)
+	}
+	if access := accessLogFrom(r); access != nil {
+		r = access.traceUpstream(r)
+		defer access.endUpstream()
 	}
 	p.handler.ServeHTTP(w, r)
 }

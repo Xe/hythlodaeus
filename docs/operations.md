@@ -87,6 +87,40 @@ The management listener starts before the Kubernetes caches sync. Standalone pro
 
 To inspect a replica locally, run `kubectl -n hythlodaeus port-forward deployment/hythlodaeus 9090:9090`, then run `curl http://localhost:9090/metrics`.
 
+## Request logs
+
+The controller writes one structured `request` log entry when an ingress request finishes.
+This includes redirects, authentication failures, missing routes, and upstream errors.
+Management requests do not produce access logs.
+
+The fields match the nginx ingress controller's default access-log fields:
+
+| Fields | Meaning |
+| --- | --- |
+| `remote_addr`, `remote_user`, `time_local` | Client IP, supplied Basic authentication username, and completion time. |
+| `request`, `status`, `body_bytes_sent` | Request line, final response status, and HTTP response body bytes written. |
+| `http_referer`, `http_user_agent` | Referer and User-Agent request headers. |
+| `request_length`, `request_time` | Estimated request size in bytes and handler duration in seconds. |
+| `proxy_upstream_name`, `proxy_alternative_upstream_name` | Namespace-Service-port identifier and alternative upstream name. The alternative is empty because there is no canary routing. |
+| `upstream_addr`, `upstream_status` | Connected upstream address and upstream HTTP response status. |
+| `upstream_response_length`, `upstream_response_time` | Upstream HTTP body bytes read and elapsed time in seconds, including response reads. |
+| `req_id`, `ja4` | Generated UUIDv7 request ID and TLS ClientHello fingerprint. |
+
+The log also includes `host`, `path`, `backend`, `request_body_bytes`, and `request_complete`.
+The request ID matches the `X-Request-Id` header forwarded upstream. Each request receives a new UUIDv7, including requests on reused connections.
+JA4 comes from the TLS connection. Plain HTTP requests have an empty `ja4` field; client-supplied fingerprint headers are ignored.
+When PROXY protocol is enabled, `remote_addr` uses the client address from that header.
+
+`request_length_estimated` is always `true`: Go exposes parsed requests, not their original wire size.
+The estimate uses an HTTP/1-style request line and header block, plus body bytes actually read.
+It excludes framing and compression overhead. Logging does not buffer or drain request bodies.
+Missing upstream measurements are null or empty. No upstream status is invented when a connection fails before a response arrives.
+
+WebSocket upgrades log status 101 after the tunnel closes. Byte counts exclude upgraded tunnel traffic and handshake headers.
+If response forwarding aborts, the log has `request_complete=false` and retains any response status already written.
+If it aborts before a status is written, the log uses 499 for a canceled request or 500 otherwise.
+These fallback values describe the failure; they do not imply that a response reached the client.
+
 ## Check a route
 
 Use an Ingress with a concrete hostname, an HTTP path and a Service backend in the same namespace. For HTTPS, set the same hostname under `spec.tls[].hosts` and reference a Secret containing the corresponding PEM certificate and key in `tls.crt` and `tls.key`.
