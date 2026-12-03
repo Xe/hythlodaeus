@@ -6,7 +6,7 @@ description: Build and run the controller in an isolated Kubernetes cluster.
 
 # Run Hythlodaeus
 
-Use an isolated Kubernetes test cluster. Hythlodaeus watches every namespace and processes Ingresses regardless of their class. A separate IngressClass does not isolate a trial from existing routes.
+Hythlodaeus watches every namespace. By default it serves every Ingress, including those without a class. To run alongside another controller, select a dedicated class before deploying.
 
 ## Build and configure the controller
 
@@ -26,6 +26,19 @@ The HTTP listener defaults to `:80` and the HTTPS listener to `:443`. To use unp
 
 The controller first tries in-cluster credentials. Outside a Pod it falls back to `$HOME/.kube/config` (or `$USERPROFILE/.kube/config` when `HOME` is empty). The process also needs DNS resolution and network access to backend Services at `<service>.<namespace>.svc.cluster.local`. API access alone is insufficient to proxy traffic from a laptop.
 
+## Select an Ingress class
+
+The Kustomize base generates a ConfigMap from `manifest/config.yaml` and mounts its `config.yaml` key in the controller Pod. To serve only the class named `hythlodaeus`, set these values.
+
+```yaml
+watchAllIngressClasses: false
+ingressClassName: hythlodaeus
+```
+
+Set `spec.ingressClassName` on each Ingress you want this instance to serve. If the field is absent, the controller checks the legacy `kubernetes.io/ingress.class` annotation. Restricted mode skips classless Ingresses. Class selection controls routing and certificate selection across all namespaces. The informers still list and watch cluster-wide.
+
+Set `watchAllIngressClasses: true` to serve every class again. Reapply the Kustomize base after changing the file. Its generated ConfigMap name changes with the contents, triggering a Deployment rollout. For a standalone process, pass `-config=/path/to/config.yaml` and restart after editing.
+
 ## Run inside Kubernetes
 
 The Kustomize base in `manifest/` deploys the controller in the `hythlodaeus` namespace. It uses the bake target's default image, `ghcr.io/xe/hythlodaeus:devel`. Passing builds of `main` publish the `devel` tag and a full commit SHA tag for Linux amd64 and arm64. To pin a revision, set the image in `manifest/kustomization.yaml` to a build your cluster can pull.
@@ -42,6 +55,18 @@ The Service requests a load balancer for TCP ports 80 and 443. Once your cluster
 
 The controller ServiceAccount can list and watch Services, Secrets, and Ingresses cluster-wide. This grants read access to Secret contents across namespaces.
 
+## Health checks and metrics
+
+The management listener starts before the Kubernetes caches sync. Standalone processes bind it to `127.0.0.1:9090` by default. Set `-management-bind` to change the address. The Deployment binds port 9090 on the Pod and publishes it through the `hythlodaeus-management` ClusterIP Service.
+
+| Path | Response |
+| --- | --- |
+| `/healthz` | HTTP 200 while the management listener can serve requests. |
+| `/readyz` | HTTP 503 during startup, then 200 once the watcher publishes its first routing table and both ingress ports are bound. |
+| `/metrics` | Prometheus text metrics for ingress requests, routing updates, and the current route count. |
+
+To inspect a replica locally, run `kubectl -n hythlodaeus port-forward deployment/hythlodaeus 9090:9090`, then run `curl http://localhost:9090/metrics`.
+
 ## Check a route
 
 Use an Ingress with a concrete hostname, an HTTP path and a Service backend in the same namespace. For HTTPS, set the same hostname under `spec.tls[].hosts` and reference a Secret containing the corresponding PEM certificate and key in `tls.crt` and `tls.key`.
@@ -54,4 +79,4 @@ curl -i -H 'Host: app.example.test' http://127.0.0.1:8080/
 
 A controller-generated 404 with the body `upstream server not found` means route lookup failed. If the logs show `proxying request`, inspect the logged backend URL, Service port and DNS reachability. For a TLS handshake failure, check the SNI hostname and look for `unknown secret` or `invalid TLS certificate` in the controller logs.
 
-The listeners start after the first watcher update. The controller does not wait for all informer caches to sync before publishing routes. It has no dedicated health endpoint, Ingress status publisher or graceful connection drain. Verify an actual route when evaluating a rollout.
+The ingress listeners start after the Ingress, Secret, and Service caches sync and the watcher publishes its first routing table. Verify an actual route when evaluating a rollout.

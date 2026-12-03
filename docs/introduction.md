@@ -18,6 +18,6 @@ This lets you put Anubis behind a Kubernetes Service and still give it a signal 
 
 ## Is it a fit for your cluster?
 
-A good first use is an isolated cluster where you want to expose a Service over HTTPS and pass its traffic through Anubis. Hythlodaeus currently processes Ingresses regardless of class, and most ingress-nginx annotations have no effect. If an existing application relies on the ingress for authentication or access restrictions, review those dependencies before sending traffic to it. [Check ingress-nginx compatibility](reference/compatibility.md)
+A good first use is an isolated cluster where you want to expose a Service over HTTPS and pass its traffic through Anubis. Hythlodaeus processes every class by default. You can restrict it to a single IngressClass. Most ingress-nginx annotations have no effect. If an existing application relies on the ingress for authentication or access restrictions, review those dependencies before sending traffic to it. [Check ingress-nginx compatibility](reference/compatibility.md)
 
 To try the controller, follow the build instructions and verify a route to your Service. [Run Hythlodaeus](operations.md)
