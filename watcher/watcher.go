@@ -23,7 +23,11 @@ type Payload struct {
 type IngressPayload struct {
 	Ingress      *networking.Ingress
 	ServicePorts map[string]map[string]int
+	AuthFile     []byte
 }
+
+// AuthSecretAnnotation names an htpasswd Secret in the Ingress namespace.
+const AuthSecretAnnotation = "nginx.ingress.kubernetes.io/auth-secret"
 
 // A Watcher watches for ingresses in the kubernetes cluster
 type Watcher struct {
@@ -101,6 +105,14 @@ func (w *Watcher) Run(ctx context.Context) error {
 			ingressPayload := IngressPayload{
 				Ingress:      ingress,
 				ServicePorts: make(map[string]map[string]int),
+			}
+			if name := ingress.Annotations[AuthSecretAnnotation]; name != "" {
+				secret, err := secretLister.Secrets(ingress.Namespace).Get(name)
+				if err != nil {
+					slog.Error("unknown auth secret", "namespace", ingress.Namespace, "name", name, "err", err)
+				} else {
+					ingressPayload.AuthFile = secret.Data["auth"]
+				}
 			}
 			payload.Ingresses = append(payload.Ingresses, ingressPayload)
 

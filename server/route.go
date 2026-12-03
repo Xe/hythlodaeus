@@ -29,6 +29,7 @@ type routingTableBackend struct {
 	pathType     networking.PathType
 	legacyPathRE *regexp.Regexp
 	url          *url.URL
+	policy       routePolicy
 	proxy        *backendProxy
 }
 
@@ -71,6 +72,7 @@ func (rt *RoutingTable) init(payload *watcher.Payload) {
 	})
 	for _, ingressPayload := range ingresses {
 		ingress := ingressPayload.Ingress
+		policy := newRoutePolicy(ingressPayload)
 		for _, rule := range ingress.Spec.Rules {
 			host := normalizeHost(rule.Host)
 			certs := rt.certificatesByHost[host]
@@ -92,12 +94,12 @@ func (rt *RoutingTable) init(payload *watcher.Payload) {
 			}
 			if rule.HTTP == nil {
 				if ingress.Spec.DefaultBackend != nil {
-					rt.addPath(host, networking.HTTPIngressPath{Backend: *ingress.Spec.DefaultBackend}, ingressPayload)
+					rt.addPath(host, networking.HTTPIngressPath{Backend: *ingress.Spec.DefaultBackend}, ingressPayload, policy)
 				}
 				continue
 			}
 			for _, path := range rule.HTTP.Paths {
-				rt.addPath(host, path, ingressPayload)
+				rt.addPath(host, path, ingressPayload, policy)
 			}
 		}
 	}
@@ -117,7 +119,7 @@ func (rt *RoutingTable) init(payload *watcher.Payload) {
 	}
 }
 
-func (rt *RoutingTable) addPath(host string, path networking.HTTPIngressPath, ingressPayload watcher.IngressPayload) {
+func (rt *RoutingTable) addPath(host string, path networking.HTTPIngressPath, ingressPayload watcher.IngressPayload, policy routePolicy) {
 	service := path.Backend.Service
 	if service == nil {
 		return
@@ -132,7 +134,7 @@ func (rt *RoutingTable) addPath(host string, path networking.HTTPIngressPath, in
 	if service.Port.Name != "" {
 		port = ingressPayload.ServicePorts[service.Name][service.Port.Name]
 	}
-	backend := routingTableBackend{path: path.Path}
+	backend := routingTableBackend{path: path.Path, policy: policy}
 	if path.PathType == nil {
 		// Keep the historical regexp behavior for legacy paths without a type.
 		re, err := regexp.Compile(path.Path)

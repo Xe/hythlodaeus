@@ -107,6 +107,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "upstream server not found", http.StatusNotFound)
 		return
 	}
+	if !route.policy.allow(w, r) {
+		return
+	}
 	slog.Info("proxying request", "host", r.Host, "path", r.URL.Path, "backend", route.url)
 	route.proxy.ServeHTTP(w, r)
 }
