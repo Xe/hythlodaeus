@@ -50,6 +50,9 @@ func (w *Watcher) Run(ctx context.Context) error {
 
 	addBackend := func(ingressPayload *IngressPayload, backend networking.IngressBackend) {
 		slog.Debug("adding backend", "namespace", ingressPayload.Ingress.Namespace, "ingress", ingressPayload.Ingress.Name)
+		if backend.Service == nil {
+			return
+		}
 		svc, err := serviceLister.Services(ingressPayload.Ingress.Namespace).Get(backend.Service.Name)
 		if err != nil {
 			slog.Error("unknown service", "namespace", ingressPayload.Ingress.Namespace, "name", backend.Service.Name, "err", err)
@@ -84,7 +87,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 				addBackend(&ingressPayload, *ingress.Spec.DefaultBackend)
 			}
 			for _, rule := range ingress.Spec.Rules {
-				if rule.HTTP != nil {
+				if rule.HTTP == nil {
 					continue
 				}
 				for _, path := range rule.HTTP.Paths {
@@ -106,7 +109,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 						continue
 					}
 
-					payload.TLSCertificates[rec.SecretName] = &cert
+					payload.TLSCertificates[ingress.Namespace+"/"+rec.SecretName] = &cert
 				}
 			}
 		}

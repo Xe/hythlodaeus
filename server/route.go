@@ -76,7 +76,7 @@ func (rt *RoutingTable) init(payload *watcher.Payload) {
 			}
 			for _, t := range ingressPayload.Ingress.Spec.TLS {
 				for _, h := range t.Hosts {
-					cert, ok := payload.TLSCertificates[t.SecretName]
+					cert, ok := payload.TLSCertificates[ingressPayload.Ingress.Namespace+"/"+t.SecretName]
 					if ok {
 						m[h] = cert
 					}
@@ -88,7 +88,10 @@ func (rt *RoutingTable) init(payload *watcher.Payload) {
 }
 
 func (rt *RoutingTable) addBackend(ingressPayload watcher.IngressPayload, rule networking.IngressRule) {
-	scheme, ok := ingressPayload.Ingress.Annotations[BackendProtocolAnnotation]
+	scheme, ok := ingressPayload.Ingress.Annotations["nginx.ingress.kubernetes.io/backend-protocol"]
+	if !ok {
+		scheme, ok = ingressPayload.Ingress.Annotations[BackendProtocolAnnotation]
+	}
 	if !ok {
 		scheme = "http"
 	}
@@ -97,8 +100,11 @@ func (rt *RoutingTable) addBackend(ingressPayload watcher.IngressPayload, rule n
 	if rule.HTTP == nil {
 		if ingressPayload.Ingress.Spec.DefaultBackend != nil {
 			backend := ingressPayload.Ingress.Spec.DefaultBackend
+			if backend.Service == nil {
+				return
+			}
 			rtb, err := newRoutingTableBackend(scheme, "", backend.Service.Name, ingressPayload.Ingress.Namespace,
-				rt.getServicePort(ingressPayload, backend.Service.Name, intstr.FromInt(int(backend.Service.Port.Number))))
+				rt.getServicePort(ingressPayload, backend.Service.Name, servicePort(backend.Service.Port)))
 			if err != nil {
 				// this shouldn't happen
 				slog.Error("[unexpected] can't add routing table backend", "err", err)
@@ -109,8 +115,11 @@ func (rt *RoutingTable) addBackend(ingressPayload watcher.IngressPayload, rule n
 	} else {
 		for _, path := range rule.HTTP.Paths {
 			backend := path.Backend
+			if backend.Service == nil {
+				continue
+			}
 			rtb, err := newRoutingTableBackend(scheme, path.Path, backend.Service.Name, ingressPayload.Ingress.Namespace,
-				rt.getServicePort(ingressPayload, backend.Service.Name, intstr.FromInt(int(backend.Service.Port.Number))))
+				rt.getServicePort(ingressPayload, backend.Service.Name, servicePort(backend.Service.Port)))
 			if err != nil {
 				slog.Error("can't add routing table backend", "err", err)
 				continue
@@ -118,6 +127,13 @@ func (rt *RoutingTable) addBackend(ingressPayload watcher.IngressPayload, rule n
 			rt.backendsByHost[rule.Host] = append(rt.backendsByHost[rule.Host], rtb)
 		}
 	}
+}
+
+func servicePort(p networking.ServiceBackendPort) intstr.IntOrString {
+	if p.Name != "" {
+		return intstr.FromString(p.Name)
+	}
+	return intstr.FromInt(int(p.Number))
 }
 
 func (rt *RoutingTable) getServicePort(ingressPayload watcher.IngressPayload, serviceName string, servicePort intstr.IntOrString) int {

@@ -88,15 +88,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqID := uuid.Must(uuid.NewV7()).String()
 
 	ja4 := ja4plus.JA4FromContext(r.Context())
+	r.Header.Del("X-Tls-Fingerprint-Ja4")
 	if ja4 != "" {
 		r.Header.Set("X-Tls-Fingerprint-Ja4", ja4)
 	}
 
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
 	r.Header.Set("X-Forwarded-Host", r.Host)
-	r.Header.Set("X-Forwarded-Proto", "https")
-	r.Header.Set("X-Forwarded-Scheme", "https")
+	r.Header.Set("X-Forwarded-Proto", scheme)
+	r.Header.Set("X-Forwarded-Scheme", scheme)
 	r.Header.Set("X-Request-Id", reqID)
-	r.Header.Set("X-Scheme", "https")
+	r.Header.Set("X-Scheme", scheme)
 	r.Header.Set("X-HTTP-Protocol", r.Proto)
 
 	backendURL, err := s.routingTable.Load().(*RoutingTable).GetBackend(r.Host, r.URL.Path)
