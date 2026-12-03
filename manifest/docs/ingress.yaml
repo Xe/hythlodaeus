@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hythlodaeus-docs
+  labels:
+    app.kubernetes.io/name: hythlodaeus-docs
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - hythlodaeus.xeiaso.net
+      secretName: hythlodaeus-docs-public-tls
+  rules:
+    - host: hythlodaeus.xeiaso.net
+      http:
+        paths:
+          - pathType: Prefix
+            path: "/"
+            backend:
+              service:
+                name: hythlodaeus-docs
+                port:
+                  name: http
