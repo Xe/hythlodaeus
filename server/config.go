@@ -1,9 +1,10 @@
 package server
 
 type config struct {
-	managementBind string
-	httpBind       string
-	httpsBind      string
+	useProxyProtocol bool
+	managementBind   string
+	httpBind         string
+	httpsBind        string
 }
 
 func defaultConfig() *config {
@@ -32,4 +33,10 @@ func WithHTTPSBind(httpsBind string) Option {
 // WithManagementBind sets the address for health checks and metrics.
 func WithManagementBind(addr string) Option {
 	return func(cfg *config) { cfg.managementBind = addr }
+}
+
+// WithProxyProtocol requires HAProxy PROXY headers on HTTP and HTTPS connections.
+// Enable this only when these listeners are reachable exclusively by trusted proxies.
+func WithProxyProtocol(enabled bool) Option {
+	return func(cfg *config) { cfg.useProxyProtocol = enabled }
 }

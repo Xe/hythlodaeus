@@ -6,6 +6,7 @@ require (
 	github.com/exaring/ja4plus v0.0.1
 	github.com/facebookgo/flagenv v0.0.0-20160425205200-fcd59fca7456
 	github.com/google/uuid v1.6.0
+	github.com/pires/go-proxyproto v0.7.0
 	github.com/tg123/go-htpasswd v1.2.5
 	golang.org/x/net v0.47.0
 	golang.org/x/sync v0.18.0

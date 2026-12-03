@@ -26,6 +26,26 @@ The HTTP listener defaults to `:80` and the HTTPS listener to `:443`. To use unp
 
 The controller first tries in-cluster credentials. Outside a Pod it falls back to `$HOME/.kube/config` (or `$USERPROFILE/.kube/config` when `HOME` is empty). The process also needs DNS resolution and network access to backend Services at `<service>.<namespace>.svc.cluster.local`. API access alone is insufficient to proxy traffic from a laptop.
 
+## Receive HAProxy PROXY protocol
+
+To run behind `Xe/x/ingressd` or another proxy that sends PROXY headers, set this value in `manifest/config.yaml`:
+
+```yaml
+useProxyProtocol: true
+```
+
+For a standalone process, put the same value in the YAML file supplied with `-config=/path/to/config.yaml`.
+Restart the process after editing. For Kubernetes, reapply `kubectl apply -k manifest/` to trigger a rollout.
+
+The default is `false`. When enabled, both HTTP and HTTPS connections require a valid PROXY v1 or v2 header within five seconds.
+For HTTPS, the proxy must send the header before the TLS handshake. `ingressd` sends PROXY v2 headers in this order.
+The client address from the header becomes the request's remote address and is forwarded to backends through `X-Forwarded-For`.
+The management listener continues to accept ordinary HTTP for health checks and metrics.
+
+Restrict access to the public listeners to trusted proxies through firewall rules or Kubernetes network policies.
+PROXY headers are not authenticated. Any peer that can connect can supply a client address.
+Direct HTTP or HTTPS requests to these listeners fail when this setting is enabled.
+
 ## Select an Ingress class
 
 The Kustomize base generates a ConfigMap from `manifest/config.yaml` and mounts its `config.yaml` key in the controller Pod. To serve only the class named `hythlodaeus`, set these values.

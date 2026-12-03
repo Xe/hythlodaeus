@@ -1,2 +1,3 @@
 watchAllIngressClasses: true
 ingressClassName: hythlodaeus
+useProxyProtocol: false

@@ -40,3 +40,31 @@ func TestLoadConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestProxyProtocolConfig(t *testing.T) {
+	for _, value := range []string{"true", "false", "invalid"} {
+		t.Run(value, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte("useProxyProtocol: "+value), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := loadConfig(path)
+			if value == "invalid" {
+				if err == nil {
+					t.Fatal("accepted invalid boolean")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.UseProxyProtocol != (value == "true") {
+				t.Fatalf("unexpected config: %+v", cfg)
+			}
+		})
+	}
+	cfg, err := loadConfig("")
+	if err != nil || cfg.UseProxyProtocol {
+		t.Fatalf("default must disable PROXY protocol: %+v, %v", cfg, err)
+	}
+}
