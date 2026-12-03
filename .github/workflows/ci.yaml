@@ -31,7 +31,7 @@ jobs:
       - name: Deploy controller and example backend
         run: |
           kubectl apply -k manifest/example
-          kubectl apply -k manifest
+          kubectl apply -k .github/functional
           kubectl rollout status deploy/httpdebug --timeout=180s
           kubectl -n hythlodaeus rollout status deploy/hythlodaeus --timeout=180s
       - name: Verify routing and forwarded scheme
@@ -39,10 +39,10 @@ jobs:
           kubectl -n hythlodaeus port-forward svc/hythlodaeus 18080:80 &
           trap 'kill $!' EXIT
           url=http://127.0.0.1:18080/ci-check
-          reply=$(curl -fsS --retry 15 --retry-delay 1 --retry-all-errors -H 'Host: httpdebug.example.test' "$url")
+          reply=$(curl --haproxy-protocol -fsS --retry 15 --retry-delay 1 --retry-all-errors -H 'Host: httpdebug.example.test' "$url")
           grep -Fx 'GET /ci-check' <<< "$reply"
           grep -Ei '^X-Forwarded-Proto: http[[:space:]]*$' <<< "$reply"
-          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: unknown.example.test' "$url")" = 404
+          test "$(curl --haproxy-protocol -sS -o /dev/null -w '%{http_code}' -H 'Host: unknown.example.test' "$url")" = 404
       - name: Collect diagnostics on failure
         if: failure()
         run: |
