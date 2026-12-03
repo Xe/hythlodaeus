@@ -17,23 +17,30 @@ import (
 )
 
 var (
-	httpBind  = flag.String("http-bind", ":80", "the host:port to bind plain HTTP")
-	httpsBind = flag.String("https-bind", ":443", "the host:port to bind secure HTTPS")
+	configPath = flag.String("config", "", "path to controller configuration YAML")
+	httpBind   = flag.String("http-bind", ":80", "the host:port to bind plain HTTP")
+	httpsBind  = flag.String("https-bind", ":443", "the host:port to bind secure HTTPS")
 )
 
 func main() {
 	flagenv.Parse()
 	flag.Parse()
 
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
+		log.Fatalf("loading controller config: %v", err)
+	}
 	client, err := kubernetes.NewForConfig(getKubernetesConfig())
 	if err != nil {
 		log.Fatalf("can't make kubernetes client: %v", err)
 	}
 
 	s := server.New(server.WithHTTPBind(*httpBind), server.WithHTTPSBind(*httpsBind))
-	w := watcher.New(client, func(payload *watcher.Payload) {
-		s.Update(payload)
-	})
+	className := ""
+	if !cfg.WatchAllIngressClasses {
+		className = cfg.IngressClassName
+	}
+	w := watcher.New(client, s.Update, watcher.WithIngressClass(className))
 
 	eg, ctx := errgroup.WithContext(context.Background())
 	eg.Go(func() error {

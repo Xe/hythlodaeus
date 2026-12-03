@@ -9,3 +9,7 @@ resources:
 images:
   - name: ghcr.io/xe/hythlodaeus
     newTag: devel
+configMapGenerator:
+  - name: hythlodaeus-config
+    files:
+      - config.yaml

@@ -4,10 +4,8 @@ import (
 	"context"
 	"crypto/tls"
 	"log/slog"
-	"sync"
 	"time"
 
-	"github.com/bep/debounce"
 	networking "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/informers"
@@ -29,16 +27,36 @@ type IngressPayload struct {
 
 // A Watcher watches for ingresses in the kubernetes cluster
 type Watcher struct {
-	client   kubernetes.Interface
-	onChange func(*Payload)
+	className string
+	client    kubernetes.Interface
+	onChange  func(*Payload)
 }
 
-// New creates a new Watcher.
-func New(client kubernetes.Interface, onChange func(*Payload)) *Watcher {
-	return &Watcher{
+// WithIngressClass selects one Ingress class across all namespaces.
+func WithIngressClass(name string) func(*Watcher) {
+	return func(w *Watcher) { w.className = name }
+}
+
+// New creates a new Watcher. Without options it accepts all classes.
+func New(client kubernetes.Interface, onChange func(*Payload), options ...func(*Watcher)) *Watcher {
+	w := &Watcher{
 		client:   client,
 		onChange: onChange,
 	}
+	for _, option := range options {
+		option(w)
+	}
+	return w
+}
+
+func (w *Watcher) accepts(ingress *networking.Ingress) bool {
+	if w.className == "" {
+		return true
+	}
+	if ingress.Spec.IngressClassName != nil {
+		return *ingress.Spec.IngressClassName == w.className
+	}
+	return ingress.Annotations["kubernetes.io/ingress.class"] == w.className
 }
 
 // Run runs the watcher.
@@ -77,6 +95,9 @@ func (w *Watcher) Run(ctx context.Context) error {
 		}
 
 		for _, ingress := range ingresses {
+			if !w.accepts(ingress) {
+				continue
+			}
 			ingressPayload := IngressPayload{
 				Ingress:      ingress,
 				ServicePorts: make(map[string]map[string]int),
@@ -117,44 +138,48 @@ func (w *Watcher) Run(ctx context.Context) error {
 		w.onChange(payload)
 	}
 
-	debounced := debounce.New(time.Second)
-	handler := cache.ResourceEventHandlerFuncs{
-		AddFunc: func(obj interface{}) {
-			debounced(onChange)
-		},
-		UpdateFunc: func(oldObj, newObj interface{}) {
-			debounced(onChange)
-		},
-		DeleteFunc: func(obj interface{}) {
-			debounced(onChange)
-		},
+	// Serialize snapshots so an older rebuild cannot republish a revoked route.
+	changed := make(chan struct{}, 1)
+	notify := func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
 	}
-
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		informer := factory.Core().V1().Secrets().Informer()
-		informer.AddEventHandler(handler)
-		informer.Run(ctx.Done())
-		wg.Done()
-	}()
-
-	wg.Add(1)
-	go func() {
-		informer := factory.Networking().V1().Ingresses().Informer()
-		informer.AddEventHandler(handler)
-		informer.Run(ctx.Done())
-		wg.Done()
-	}()
-
-	wg.Add(1)
-	go func() {
-		informer := factory.Core().V1().Services().Informer()
-		informer.AddEventHandler(handler)
-		informer.Run(ctx.Done())
-		wg.Done()
-	}()
-
-	wg.Wait()
-	return nil
+	handler := cache.ResourceEventHandlerFuncs{
+		AddFunc:    func(any) { notify() },
+		UpdateFunc: func(any, any) { notify() },
+		DeleteFunc: func(any) { notify() },
+	}
+	for _, informer := range []cache.SharedIndexInformer{
+		factory.Core().V1().Secrets().Informer(),
+		factory.Networking().V1().Ingresses().Informer(),
+		factory.Core().V1().Services().Informer(),
+	} {
+		if _, err := informer.AddEventHandler(handler); err != nil {
+			return err
+		}
+	}
+	factory.Start(ctx.Done())
+	defer factory.Shutdown()
+	for _, synced := range factory.WaitForCacheSync(ctx.Done()) {
+		if !synced {
+			return ctx.Err()
+		}
+	}
+	onChange()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-changed:
+			// Coalesce bursts while bounding the time before publishing a change.
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(time.Second):
+			}
+			onChange()
+		}
+	}
 }
