@@ -10,6 +10,7 @@ import (
 )
 
 type controllerConfig struct {
+	UseProxyProtocol       bool   `yaml:"useProxyProtocol"`
 	WatchAllIngressClasses bool   `yaml:"watchAllIngressClasses"`
 	IngressClassName       string `yaml:"ingressClassName"`
 }

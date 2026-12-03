@@ -38,7 +38,7 @@ func main() {
 		log.Fatalf("can't make kubernetes client: %v", err)
 	}
 
-	s := server.New(server.WithHTTPBind(*httpBind), server.WithHTTPSBind(*httpsBind), server.WithManagementBind(*managementBind))
+	s := server.New(server.WithHTTPBind(*httpBind), server.WithHTTPSBind(*httpsBind), server.WithManagementBind(*managementBind), server.WithProxyProtocol(cfg.UseProxyProtocol))
 	className := ""
 	if !cfg.WatchAllIngressClasses {
 		className = cfg.IngressClassName

@@ -19,7 +19,7 @@ func TestManagementLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(WithHTTPBind("127.0.0.1:0"), WithHTTPSBind("127.0.0.1:0"))
+	s := New(WithHTTPBind("127.0.0.1:0"), WithHTTPSBind("127.0.0.1:0"), WithProxyProtocol(true))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- s.run(ctx, ln) }()
