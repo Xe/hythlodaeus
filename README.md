@@ -1,2 +1,5 @@
-# hythlodaeus
-Xe's pure-Go HTTP ingress controller for Kubernetes, you probably don't want to use this
+# Hythlodaeus
+
+A simple ingress controller for Kubernetes clusters that works with Anubis.
+
+This is a fork of [simple ingress controller](https://github.com/calebdoxsey/kubernetes-simple-ingress-controller).
