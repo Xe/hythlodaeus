@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: httpdebug
+spec:
+  selector:
+    app.kubernetes.io/name: httpdebug
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hythlodaeus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hythlodaeus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hythlodaeus
+    spec:
+      serviceAccountName: hythlodaeus
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: controller
+          image: git.xeserv.us/techaro/hythlodaeus
+          command: ["/app/bin/hythlodaeus"]
+          args: ["-http-bind=:8080", "-https-bind=:8443"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: https
+              containerPort: 8443
+          readinessProbe:
+            tcpSocket:
+              port: http
