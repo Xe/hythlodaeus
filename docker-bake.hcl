@@ -22,6 +22,6 @@ target "hythlodaeus" {
   ]
   pull = true
   tags = [
-    "git.xeserv.us/techaro/hythlodaeus:${GITHUB_SHA}"
+    "ghcr.io/xe/hythlodaeus:${GITHUB_SHA}"
   ]
 }

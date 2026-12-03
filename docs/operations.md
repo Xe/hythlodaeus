@@ -28,7 +28,7 @@ The controller first tries in-cluster credentials. Outside a Pod it falls back t
 
 ## Run inside Kubernetes
 
-The Kustomize base in `manifest/` deploys the controller in the `hythlodaeus` namespace. It uses the bake target's default image, `git.xeserv.us/techaro/hythlodaeus:devel`. Set the image in `manifest/kustomization.yaml` to a build your cluster can pull.
+The Kustomize base in `manifest/` deploys the controller in the `hythlodaeus` namespace. It uses the bake target's default image, `ghcr.io/xe/hythlodaeus:devel`. Passing builds of `main` publish the `devel` tag and a full commit SHA tag for Linux amd64 and arm64. To pin a revision, set the image in `manifest/kustomization.yaml` to a build your cluster can pull.
 
 From the repository root, run:
 

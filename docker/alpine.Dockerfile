@@ -23,6 +23,6 @@ RUN apk -U add ca-certificates mailcap
 
 COPY --from=build /app/bin/${COMPONENT} /app/bin/${COMPONENT}
 
-CMD ["/app/bin/${COMPONENT}"]
+CMD ["/app/bin/hythlodaeus"]
 
-LABEL org.opencontainers.image.source="https://git.xeserv.us/techaro/hivemind"
+LABEL org.opencontainers.image.source="https://github.com/Xe/hythlodaeus"

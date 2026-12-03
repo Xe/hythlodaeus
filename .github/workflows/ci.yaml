@@ -25,7 +25,7 @@ jobs:
           cluster_name: functional
       - name: Build and load the controller
         run: |
-          image=git.xeserv.us/techaro/hythlodaeus:devel
+          image=ghcr.io/xe/hythlodaeus:devel
           docker build -f docker/alpine.Dockerfile --build-arg COMPONENT=hythlodaeus -t "$image" .
           kind load docker-image "$image" --name functional
       - name: Deploy controller and example backend
@@ -49,3 +49,21 @@ jobs:
           kubectl get pods,svc,ingress -A -o wide
           kubectl get events -A --sort-by=.metadata.creationTimestamp
           kubectl logs -n hythlodaeus deploy/hythlodaeus --tail=100
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, functional]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Publish controller image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx bake hythlodaeus --push --set 'hythlodaeus.tags+=ghcr.io/xe/hythlodaeus:devel'
