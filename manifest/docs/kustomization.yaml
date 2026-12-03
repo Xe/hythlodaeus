@@ -5,7 +5,7 @@ kind: Kustomization
 #
 #   kubectl apply -k manifest/docs/
 #
-# An init container clones main from GitHub at pod start. To publish new
+# An init container fetches the main branch archive at Pod startup. To publish new
 # docs, restart the deployment:
 #
 #   kubectl rollout restart deployment/hythlodaeus-docs

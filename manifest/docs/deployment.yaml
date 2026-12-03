@@ -21,20 +21,22 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         fsGroup: 65532
-      # Auxesia refuses symbolic links, so a ConfigMap volume cannot hold the
-      # docs. Auxesia also resolves its root once at startup, so a git-sync
-      # sidecar that swaps the root link would leave it serving stale files.
-      # Clone once, before the server starts.
+      # Auxesia needs regular files at a stable path. Fetch the docs archive
+      # once before startup so the Pod does not depend on Git object formats.
       initContainers:
-        - name: clone
-          image: registry.k8s.io/git-sync/git-sync:v4.4.0
+        - name: fetch-docs
+          image: curlimages/curl:8.12.1
+          command: ["/bin/sh", "-ec"]
           args:
-            - --repo=https://github.com/Xe/hythlodaeus
-            - --ref=main
-            - --depth=1
-            - --root=/git
-            - --link=hythlodaeus
-            - --one-time
+            - |
+              work=$(mktemp -d /tmp/docs-XXXXXX)
+              trap 'rm -rf "$work"' EXIT
+              curl --fail --silent --show-error --location --retry 3 \
+                https://codeload.github.com/Xe/hythlodaeus/tar.gz/refs/heads/main \
+                --output "$work/source.tar.gz"
+              tar -xzf "$work/source.tar.gz" -C "$work" hythlodaeus-main/docs
+              test -s "$work/hythlodaeus-main/docs/README.md"
+              cp -R "$work/hythlodaeus-main/docs/." /git/
           resources:
             limits:
               cpu: "500m"
@@ -62,7 +64,7 @@ spec:
           image: ghcr.io/tigrisdata/auxesia:latest
           imagePullPolicy: "Always"
           args:
-            - /git/hythlodaeus/docs
+            - /git
             - --listen
             - 0.0.0.0:8080
           ports:
