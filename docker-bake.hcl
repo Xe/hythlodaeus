@@ -1,5 +1,5 @@
 variable "ALPINE_VERSION" { default = "edge" }
-variable "GO_VERSION" { default = "1.24" }
+variable "GO_VERSION" { default = "1.27" }
 variable "GITHUB_SHA" { default = "devel" }
 
 group "default" {

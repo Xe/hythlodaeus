@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"git.xeserv.us/Techaro/hythlodaeus/watcher"
+	"github.com/Xe/hythlodaeus/watcher"
 	networking "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 )

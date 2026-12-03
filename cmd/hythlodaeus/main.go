@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.xeserv.us/Techaro/hythlodaeus/server"
-	"git.xeserv.us/Techaro/hythlodaeus/watcher"
+	"github.com/Xe/hythlodaeus/server"
+	"github.com/Xe/hythlodaeus/watcher"
 	"github.com/facebookgo/flagenv"
 	"golang.org/x/sync/errgroup"
 	"k8s.io/client-go/kubernetes"

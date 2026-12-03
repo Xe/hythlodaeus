@@ -9,7 +9,7 @@ import (
 	"net/http/httputil"
 	"sync/atomic"
 
-	"git.xeserv.us/Techaro/hythlodaeus/watcher"
+	"github.com/Xe/hythlodaeus/watcher"
 	"github.com/exaring/ja4plus"
 	"github.com/google/uuid"
 	"golang.org/x/net/http2"
