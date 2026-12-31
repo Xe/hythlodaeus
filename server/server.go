@@ -160,7 +160,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	route, err := s.routingTable.Load().(*RoutingTable).getRoute(r.Host, r.URL.Path)
 	if err != nil {
-		http.Error(w, "upstream server not found", http.StatusNotFound)
+		ingressError(w, r, http.StatusNotFound, "upstream server not found")
 		return
 	}
 	access.upstreamName = route.upstreamName

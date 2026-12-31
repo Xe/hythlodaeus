@@ -1,0 +1,91 @@
+/* Xess, adapted from Xe/x xess/xess.css at 2331f468.
+   Keep the page self-contained even when no route matches. */
+@font-face {
+  font-family: "Podkova";
+  font-weight: 600;
+  src: url(podkova.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  src: url(schibsted-grotesk-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Iosevka Curly Iaso";
+  src: url(iosevka-curly.woff2) format("woff2");
+}
+
+:root {
+  color-scheme: light dark;
+  --bg-hard: #f9f5d7;
+  --bg-1: #ebdbb2;
+  --bg-3: #bdae93;
+  --fg-0: #282828;
+  --fg-1: #3c3836;
+  --fg-3: #665c54;
+  --link: #b80050;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-hard: #1d2021;
+    --bg-1: #3c3836;
+    --bg-3: #665c54;
+    --fg-0: #fbf1c7;
+    --fg-1: #ebdbb2;
+    --fg-3: #bdae93;
+    --link: #ffa8ce;
+  }
+}
+body {
+  margin: 0;
+  background: var(--bg-hard);
+  color: var(--fg-1);
+  font: 1rem/1.55 "Schibsted Grotesk", system-ui, sans-serif;
+}
+main {
+  max-width: 36rem;
+  margin: auto;
+  padding: 15vh 1.5rem 2rem;
+}
+header, h1 {
+  color: var(--fg-0);
+  font: 600 1.5rem/1.2 "Podkova", Georgia, serif;
+}
+section {
+  margin: 1rem 0;
+  padding: 2rem 0;
+  border-block: 1px solid var(--bg-3);
+}
+.xe-badge, code {
+  font: 0.95em "Iosevka Curly Iaso", monospace;
+}
+.xe-badge {
+  display: inline-block;
+  border-radius: 8px;
+  padding: 4px 8px;
+  color: var(--bg-hard);
+  background: var(--link);
+}
+h1 {
+  margin: 1rem 0;
+  font-size: clamp(2.25rem, 7vw, 3rem);
+  overflow-wrap: anywhere;
+}
+p {
+  margin: 0;
+  font-size: 1.125rem;
+  text-wrap: pretty;
+}
+footer {
+  color: var(--fg-3);
+  font-size: 0.875rem;
+}
+code {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  background: var(--bg-1);
+  color: var(--fg-1);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+}
+/* OFL.txt */

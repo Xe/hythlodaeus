@@ -108,7 +108,7 @@ func (p routePolicy) allow(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if p.users == nil {
-		http.Error(w, "authentication unavailable", http.StatusServiceUnavailable)
+		ingressError(w, r, http.StatusServiceUnavailable, "authentication unavailable")
 		return false
 	}
 	user, password, ok := r.BasicAuth()
@@ -116,6 +116,6 @@ func (p routePolicy) allow(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	w.Header().Set("WWW-Authenticate", "Basic realm="+strconv.Quote(p.realm))
-	http.Error(w, "Unauthorized", http.StatusUnauthorized)
+	ingressError(w, r, http.StatusUnauthorized, "Unauthorized")
 	return false
 }

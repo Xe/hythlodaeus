@@ -131,6 +131,16 @@ With a listener reachable at `127.0.0.1:8080`, replace the hostname and path bel
 curl -i -H 'Host: app.example.test' http://127.0.0.1:8080/
 ```
 
-A controller-generated 404 with the body `upstream server not found` means route lookup failed. If the logs show `proxying request`, inspect the logged backend URL, Service port and DNS reachability. For a TLS handshake failure, check the SNI hostname and look for `unknown secret` or `invalid TLS certificate` in the controller logs.
+A controller-generated 404 means no route matched the hostname and path. The plain text response is `upstream server not found`.
+
+For controller errors 401, 404, 413, 502, 503 and 504, clients that explicitly accept `text/html` get a [Xess](https://design.within.website/) page unless they prefer plain text. The page includes its own fonts and styles. Use the request ID on the page to find the matching `req_id` in the access log. The controller forwards application error responses unchanged.
+
+To preview the page, use an unmatched host.
+
+```sh
+curl -H 'Accept: text/html' -H 'Host: missing.invalid' http://127.0.0.1:8080/ -o error.html
+```
+
+If the logs show `proxying request`, inspect the logged backend URL, Service port and DNS reachability. For a TLS handshake failure, check the SNI hostname and look for `unknown secret` or `invalid TLS certificate` in the controller logs.
 
 The ingress listeners start after the Ingress, Secret, and Service caches sync and the watcher publishes its first routing table. Verify an actual route when evaluating a rollout.
