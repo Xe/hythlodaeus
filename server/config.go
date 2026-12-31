@@ -1,17 +1,30 @@
 package server
 
+import "net/http"
+
+const (
+	DefaultMaxHeaderValueSize         = 16 << 10
+	DefaultMaxRequestHeaderValuesSize = 640 << 10
+)
+
 type config struct {
-	useProxyProtocol bool
-	managementBind   string
-	httpBind         string
-	httpsBind        string
+	maxHeaderBytes             int
+	maxHeaderValueSize         int64
+	maxRequestHeaderValuesSize int64
+	useProxyProtocol           bool
+	managementBind             string
+	httpBind                   string
+	httpsBind                  string
 }
 
 func defaultConfig() *config {
 	return &config{
-		managementBind: "127.0.0.1:9090",
-		httpBind:       ":80",
-		httpsBind:      ":443",
+		maxHeaderBytes:             http.DefaultMaxHeaderBytes,
+		maxHeaderValueSize:         DefaultMaxHeaderValueSize,
+		maxRequestHeaderValuesSize: DefaultMaxRequestHeaderValuesSize,
+		managementBind:             "127.0.0.1:9090",
+		httpBind:                   ":80",
+		httpsBind:                  ":443",
 	}
 }
 
@@ -39,4 +52,17 @@ func WithManagementBind(addr string) Option {
 // Enable this only when these listeners are reachable exclusively by trusted proxies.
 func WithProxyProtocol(enabled bool) Option {
 	return func(cfg *config) { cfg.useProxyProtocol = enabled }
+}
+
+// WithMaxHeaderBytes sets net/http's parser limit on both ingress listeners.
+func WithMaxHeaderBytes(n int) Option {
+	return func(cfg *config) { cfg.maxHeaderBytes = n }
+}
+
+// WithHeaderLimits sets the byte limits for incoming values per header name and per request.
+func WithHeaderLimits(perHeader, perRequest int64) Option {
+	return func(cfg *config) {
+		cfg.maxHeaderValueSize = perHeader
+		cfg.maxRequestHeaderValuesSize = perRequest
+	}
 }
