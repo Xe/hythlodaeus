@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"io"
+	"math"
 	"math/big"
+	"net/http"
 	"os"
 	"regexp"
 
@@ -47,6 +49,7 @@ func (b *byteSize) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type controllerConfig struct {
+	MaxHeaderBytes             byteSize `yaml:"maxHeaderBytes"`
 	MaxHeaderValueSize         byteSize `yaml:"maxHeaderValueSize"`
 	MaxRequestHeaderValuesSize byteSize `yaml:"maxRequestHeaderValuesSize"`
 	UseProxyProtocol           bool     `yaml:"useProxyProtocol"`
@@ -56,6 +59,7 @@ type controllerConfig struct {
 
 func loadConfig(path string) (controllerConfig, error) {
 	cfg := controllerConfig{
+		MaxHeaderBytes:             http.DefaultMaxHeaderBytes,
 		WatchAllIngressClasses:     true,
 		IngressClassName:           "hythlodaeus",
 		MaxHeaderValueSize:         server.DefaultMaxHeaderValueSize,
@@ -78,6 +82,11 @@ func loadConfig(path string) (controllerConfig, error) {
 	var extra yaml.Node
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return cfg, fmt.Errorf("expected one YAML document in %s", path)
+	}
+	// Fit a Go int on all targets and leave room for HTTP/2 field
+	// overhead in the unsigned 32-bit header list size.
+	if cfg.MaxHeaderBytes > math.MaxInt32 {
+		return cfg, fmt.Errorf("maxHeaderBytes must be at most %d", math.MaxInt32)
 	}
 	if cfg.MaxHeaderValueSize > cfg.MaxRequestHeaderValuesSize {
 		return cfg, fmt.Errorf("maxHeaderValueSize exceeds maxRequestHeaderValuesSize")

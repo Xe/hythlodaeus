@@ -11,6 +11,7 @@ import (
 
 // serveIngress decodes PROXY headers before HTTP or TLS reads the connection.
 func (s *Server) serveIngress(ctx context.Context, srv *http.Server, ln net.Listener) error {
+	srv.MaxHeaderBytes = s.cfg.maxHeaderBytes
 	if s.cfg.useProxyProtocol {
 		ln = &proxyproto.Listener{
 			Listener:          ln,

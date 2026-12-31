@@ -43,6 +43,7 @@ func main() {
 		server.WithHTTPSBind(*httpsBind),
 		server.WithManagementBind(*managementBind),
 		server.WithProxyProtocol(cfg.UseProxyProtocol),
+		server.WithMaxHeaderBytes(int(cfg.MaxHeaderBytes)),
 		server.WithHeaderLimits(int64(cfg.MaxHeaderValueSize), int64(cfg.MaxRequestHeaderValuesSize)),
 	)
 	className := ""

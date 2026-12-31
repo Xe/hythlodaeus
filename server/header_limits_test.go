@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -131,6 +133,51 @@ func TestIngressHeaderLimits(t *testing.T) {
 			records := waitAccessRecords(t, logs, 4)
 			if records[1]["status"] != float64(431) || records[3]["status"] != float64(431) {
 				t.Error("missing 431 in access log")
+			}
+		})
+	}
+}
+
+func TestIngressMaxHeaderBytes(t *testing.T) {
+	for _, scheme := range []string{"http", "https"} {
+		t.Run(scheme, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := New(WithMaxHeaderBytes(1024))
+			srv := &http.Server{Handler: s}
+			client := &http.Client{}
+			if scheme == "https" {
+				cert := httptest.NewTLSServer(http.NotFoundHandler())
+				srv.TLSConfig = cert.TLS.Clone()
+				client = cert.Client()
+				cert.Close()
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- s.serveIngress(ctx, srv, ln) }()
+			t.Cleanup(func() {
+				cancel()
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			})
+
+			// Exceed the parser limit plus net/http's read buffer allowance.
+			// The value alone is still below both handler limits.
+			req, err := http.NewRequest("GET", scheme+"://"+ln.Addr().String()+"/", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("X-Test", strings.Repeat("x", 8192))
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusRequestHeaderFieldsTooLarge || s.requests.Load() != 0 {
+				t.Fatalf("status = %d, handler calls = %d", resp.StatusCode, s.requests.Load())
 			}
 		})
 	}

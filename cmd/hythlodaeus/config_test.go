@@ -71,16 +71,17 @@ func TestProxyProtocolConfig(t *testing.T) {
 
 func TestHeaderLimitsConfig(t *testing.T) {
 	for _, tt := range []struct {
-		name, yaml            string
-		perHeader, perRequest byteSize
+		name, yaml                    string
+		perHeader, perRequest, parser byteSize
 	}{
-		{"no file", "", 16384, 655360},
-		{"empty mapping", "{}", 16384, 655360},
-		{"decimal exponent", "maxHeaderValueSize: 1.2e3", 1200, 655360},
-		{"milli", "maxHeaderValueSize: 1000m", 1, 655360},
-		{"raw bytes", "maxHeaderValueSize: 1000", 1000, 655360},
-		{"quantity", "maxRequestHeaderValuesSize: 1Mi", 16384, 1048576},
-		{"equal limits", "maxHeaderValueSize: 1.5Ki\nmaxRequestHeaderValuesSize: 1536", 1536, 1536},
+		{"no file", "", 16384, 655360, 1 << 20},
+		{"empty mapping", "{}", 16384, 655360, 1 << 20},
+		{"decimal exponent", "maxHeaderValueSize: 1.2e3", 1200, 655360, 1 << 20},
+		{"milli", "maxHeaderValueSize: 1000m", 1, 655360, 1 << 20},
+		{"raw bytes", "maxHeaderValueSize: 1000", 1000, 655360, 1 << 20},
+		{"quantity", "maxRequestHeaderValuesSize: 1Mi", 16384, 1048576, 1 << 20},
+		{"equal limits", "maxHeaderValueSize: 1.5Ki\nmaxRequestHeaderValuesSize: 1536", 1536, 1536, 1 << 20},
+		{"parser limit", "maxHeaderBytes: 32Ki", 16384, 655360, 32768},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			path := ""
@@ -94,7 +95,7 @@ func TestHeaderLimitsConfig(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.MaxHeaderValueSize != tt.perHeader || cfg.MaxRequestHeaderValuesSize != tt.perRequest {
+			if cfg.MaxHeaderBytes != tt.parser || cfg.MaxHeaderValueSize != tt.perHeader || cfg.MaxRequestHeaderValuesSize != tt.perRequest {
 				t.Errorf("unexpected config: %+v", cfg)
 			}
 		})
@@ -103,6 +104,9 @@ func TestHeaderLimitsConfig(t *testing.T) {
 
 func TestInvalidHeaderLimits(t *testing.T) {
 	for _, input := range []string{
+		"maxHeaderBytes: 0",
+		"maxHeaderBytes: 1.5",
+		"maxHeaderBytes: 2Gi",
 		"maxHeaderValueSize: invalid",
 		"maxHeaderValueSize: -1",
 		"maxHeaderValueSize: 0",

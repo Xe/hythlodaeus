@@ -6,15 +6,17 @@ Keep this plan in the repository alongside the implementation.
 
 ## 2. Configuration
 
-Add two controller-wide settings with the following defaults.
+Add three controller-wide settings with the following defaults.
 
 ```yaml
+maxHeaderBytes: 1Mi
 maxHeaderValueSize: 16Ki
 maxRequestHeaderValuesSize: 640Ki
 ```
 
 | Setting                      | Default | Meaning                                           |
 | ---------------------------- | ------: | ------------------------------------------------- |
+| `maxHeaderBytes`             |   1 MiB | Go HTTP server header parsing limit               |
 | `maxHeaderValueSize`         |  16 KiB | Combined size of all values for one header name   |
 | `maxRequestHeaderValuesSize` | 640 KiB | Combined size of all header values in one request |
 
@@ -22,8 +24,8 @@ maxRequestHeaderValuesSize: 640Ki
 - Check for whole bytes and signed 64-bit range before conversion. This prevents rounding and exponent wraparound.
 - Reject malformed, fractional-byte, zero, negative and overflowing sizes at startup.
 - Reject configurations where the per-header limit exceeds the request limit.
-- Apply defaults when either setting is absent.
-- Expose both limits through `server.WithHeaderLimits`.
+- Apply defaults when a setting is absent.
+- Expose the parser limit through `server.WithMaxHeaderBytes` and the value limits through `server.WithHeaderLimits`.
 - Share default constants between the controller and server.
 - Include explicit defaults in `manifest/config.yaml`.
 
@@ -46,11 +48,13 @@ Iterate directly over the parsed header map without allocating another map or co
 
 ## 4. HTTP server behavior
 
-Keep Go's existing `MaxHeaderBytes` parser limit independent. It accounts for additional request metadata, so setting it to exactly 640 KiB could reject otherwise valid requests.
+Set `http.Server.MaxHeaderBytes` on both ingress listeners before they serve requests. Default to `http.DefaultMaxHeaderBytes` (1 MiB).
+Reject parser settings above 2147483647 bytes to fit a signed 32-bit integer and leave room for HTTP/2 accounting.
 
-Apply validation to HTTP and HTTPS, including HTTP/2. Leave the management listener unchanged.
+Keep the parser limit independent of the exact value limits. HTTP/1 counts the request line and field names, and Go allows extra buffer space.
+HTTP/2 uses the setting to derive its header list size. Requests rejected during parsing never reach the handler, access log or request counter.
 
-Document that increasing the configured limits above Go's existing parser ceiling does not increase that ceiling.
+Leave the management listener and Go's header value count limit unchanged.
 
 ## 5. Tests
 
@@ -58,7 +62,7 @@ Add table-driven configuration and server tests.
 
 | Scenario                                                                 | Expected result                               |
 | ------------------------------------------------------------------------ | --------------------------------------------- |
-| Missing configuration                                                    | 16 KiB and 640 KiB defaults                   |
+| Missing configuration                                                    | 1 MiB, 16 KiB and 640 KiB                     |
 | Valid custom quantities and byte counts                                  | Configured limits apply                       |
 | Invalid sizes or inconsistent limits                                     | Startup fails                                 |
 | Fractions rounded by Kubernetes or exponents outside the supported range | Startup fails                                 |
@@ -74,7 +78,8 @@ Add table-driven configuration and server tests.
 | Multibyte UTF-8 values                                                   | Counted in bytes                              |
 | Oversized header normally replaced by the proxy                          | 431                                           |
 | Oversized request to an unknown route                                    | 431 before route lookup                       |
-| Rejected request                                                         | No backend request and access log records 431 |
+| Handler rejection                                                        | No backend request and access log records 431 |
+| HTTP and HTTPS requests over the parser limit but within value limits     | 431 before the handler runs                   |
 | Management requests                                                      | Unaffected                                    |
 
 Exercise HTTP/1.1 and HTTP/2 through real test listeners.

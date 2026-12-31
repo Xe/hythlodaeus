@@ -26,16 +26,23 @@ The HTTP listener defaults to `:80` and the HTTPS listener to `:443`. To use unp
 
 The controller first tries in-cluster credentials. Outside a Pod it falls back to `$HOME/.kube/config` (or `$USERPROFILE/.kube/config` when `HOME` is empty). The process also needs DNS resolution and network access to backend Services at `<service>.<namespace>.svc.cluster.local`. API access alone is insufficient to proxy traffic from a laptop.
 
-## Limit request header values
+## Limit request headers
 
 The controller applies these defaults to all HTTP and HTTPS Ingress requests, even after an upgrade with no configuration changes.
 
 ```yaml
+maxHeaderBytes: 1Mi
 maxHeaderValueSize: 16Ki
 maxRequestHeaderValuesSize: 640Ki
 ```
 
-The first limit counts the bytes in all values for one header name. The second counts the bytes in all header values for one request.
+`maxHeaderBytes` sets Go's parser limit on the HTTP and HTTPS listeners. Its maximum is 2147483647 bytes.
+For HTTP/1, Go includes the request line and header names and allows extra space for buffering.
+For HTTP/2, Go uses this setting to calculate the header list size.
+If Go rejects a request during parsing, the controller cannot log or count it.
+
+`maxHeaderValueSize` counts the bytes in all values for one header name.
+`maxRequestHeaderValuesSize` counts the bytes in all header values for one request.
 Both include the Host value. The controller counts parsed values before it changes any headers.
 It excludes header names, separators, the request line, trailers and headers that it adds.
 
@@ -45,9 +52,9 @@ For Kubernetes, edit `manifest/config.yaml` and run `kubectl apply -k manifest/`
 For a standalone process, edit the file supplied with `-config` and restart the controller.
 Ingress annotations cannot override these limits. The management listener uses separate settings.
 
-The controller accepts values at the limit. If either limit is exceeded, it returns HTTP 431 before routing the request.
+The controller accepts values at the limit. If either value limit is exceeded, it returns HTTP 431 before routing the request.
 After rollout, check access logs for 431 responses from clients with large cookies or authorization headers.
-Go also limits the size of the request headers during parsing. Raising these settings does not raise that limit.
+If you raise the value limits, allow room in `maxHeaderBytes` for header names and other request metadata.
 
 ## Receive HAProxy PROXY protocol
 

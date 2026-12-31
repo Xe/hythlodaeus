@@ -1,11 +1,14 @@
 package server
 
+import "net/http"
+
 const (
 	DefaultMaxHeaderValueSize         = 16 << 10
 	DefaultMaxRequestHeaderValuesSize = 640 << 10
 )
 
 type config struct {
+	maxHeaderBytes             int
 	maxHeaderValueSize         int64
 	maxRequestHeaderValuesSize int64
 	useProxyProtocol           bool
@@ -16,6 +19,7 @@ type config struct {
 
 func defaultConfig() *config {
 	return &config{
+		maxHeaderBytes:             http.DefaultMaxHeaderBytes,
 		maxHeaderValueSize:         DefaultMaxHeaderValueSize,
 		maxRequestHeaderValuesSize: DefaultMaxRequestHeaderValuesSize,
 		managementBind:             "127.0.0.1:9090",
@@ -48,6 +52,11 @@ func WithManagementBind(addr string) Option {
 // Enable this only when these listeners are reachable exclusively by trusted proxies.
 func WithProxyProtocol(enabled bool) Option {
 	return func(cfg *config) { cfg.useProxyProtocol = enabled }
+}
+
+// WithMaxHeaderBytes sets net/http's parser limit on both ingress listeners.
+func WithMaxHeaderBytes(n int) Option {
+	return func(cfg *config) { cfg.maxHeaderBytes = n }
 }
 
 // WithHeaderLimits sets the byte limits for incoming values per header name and per request.

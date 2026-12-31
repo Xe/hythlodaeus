@@ -1,5 +1,6 @@
 watchAllIngressClasses: true
 ingressClassName: hythlodaeus
 useProxyProtocol: true
+maxHeaderBytes: 1Mi
 maxHeaderValueSize: 16Ki
 maxRequestHeaderValuesSize: 640Ki
