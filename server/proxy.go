@@ -187,18 +187,18 @@ func proxyError(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusGatewayTimeout
 	}
 	slog.Warn("upstream request failed", "err", err)
-	http.Error(w, http.StatusText(status), status)
+	ingressError(w, r, status, http.StatusText(status))
 }
 
 func (p *backendProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p.configErr != nil {
 		slog.Error("invalid proxy configuration", "err", p.configErr)
-		http.Error(w, "invalid proxy configuration", http.StatusServiceUnavailable)
+		ingressError(w, r, http.StatusServiceUnavailable, "invalid proxy configuration")
 		return
 	}
 	if p.bodyLimit > 0 {
 		if r.ContentLength > p.bodyLimit {
-			http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+			ingressError(w, r, http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge))
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, p.bodyLimit)

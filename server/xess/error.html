@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Status}} {{.Title}} | Hythlodaeus</title>
+  <style>{{styles}}</style>
+</head>
+<body>
+  <main>
+    <header>Hythlodaeus</header>
+    <section>
+      <span class="xe-badge">HTTP {{.Status}}</span>
+      <h1>{{.Title}}</h1>
+      <p>{{.Detail}}</p>
+    </section>
+    {{if .RequestID}}<footer>Request ID <code>{{.RequestID}}</code></footer>{{end}}
+  </main>
+</body>
+</html>

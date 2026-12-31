@@ -45,11 +45,15 @@ func TestRoutePolicyAuth(t *testing.T) {
 			}
 			p := newRoutePolicy(watcher.IngressPayload{Ingress: ing, AuthFile: []byte(tt.file)})
 			req := httptest.NewRequest(http.MethodGet, "https://host.test/", nil)
+			req.Header.Set("Accept", "text/html")
 			if tt.user != "" {
 				req.SetBasicAuth(tt.user, tt.pass)
 			}
 			w := httptest.NewRecorder()
 			allowed := p.allow(w, req)
+			if tt.want >= 400 && w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
+				t.Error("expected HTML auth error")
+			}
 			if allowed != (tt.want == 200) || w.Code != tt.want {
 				t.Errorf("allow = %v, code = %d, want status %d", allowed, w.Code, tt.want)
 			}
