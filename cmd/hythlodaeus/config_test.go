@@ -68,3 +68,61 @@ func TestProxyProtocolConfig(t *testing.T) {
 		t.Fatalf("default must disable PROXY protocol: %+v, %v", cfg, err)
 	}
 }
+
+func TestHeaderLimitsConfig(t *testing.T) {
+	for _, tt := range []struct {
+		name, yaml            string
+		perHeader, perRequest byteSize
+	}{
+		{"no file", "", 16384, 655360},
+		{"empty mapping", "{}", 16384, 655360},
+		{"decimal exponent", "maxHeaderValueSize: 1.2e3", 1200, 655360},
+		{"milli", "maxHeaderValueSize: 1000m", 1, 655360},
+		{"raw bytes", "maxHeaderValueSize: 1000", 1000, 655360},
+		{"quantity", "maxRequestHeaderValuesSize: 1Mi", 16384, 1048576},
+		{"equal limits", "maxHeaderValueSize: 1.5Ki\nmaxRequestHeaderValuesSize: 1536", 1536, 1536},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := ""
+			if tt.yaml != "" {
+				path = filepath.Join(t.TempDir(), "config.yaml")
+				if err := os.WriteFile(path, []byte(tt.yaml), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := loadConfig(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.MaxHeaderValueSize != tt.perHeader || cfg.MaxRequestHeaderValuesSize != tt.perRequest {
+				t.Errorf("unexpected config: %+v", cfg)
+			}
+		})
+	}
+}
+
+func TestInvalidHeaderLimits(t *testing.T) {
+	for _, input := range []string{
+		"maxHeaderValueSize: invalid",
+		"maxHeaderValueSize: -1",
+		"maxHeaderValueSize: 0",
+		"maxHeaderValueSize: 1.5",
+		"maxHeaderValueSize: 16383.9999999999",
+		"maxHeaderValueSize: 1e4294967296",
+		"maxHeaderValueSize: 1e-4294967296",
+		"maxHeaderValueSize: 0.99999999999999Ki",
+		"maxRequestHeaderValuesSize: 8Ei",
+		"maxRequestHeaderValuesSize: 9223372036854775808",
+		"maxRequestHeaderValuesSize: 1Ki",
+	} {
+		t.Run(input, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte(input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := loadConfig(path); err == nil {
+				t.Fatal("accepted invalid header limits")
+			}
+		})
+	}
+}

@@ -122,6 +122,30 @@ func serveListener(ctx context.Context, srv *http.Server, ln net.Listener) error
 	return err
 }
 
+func (s *Server) headersTooLarge(r *http.Request) bool {
+	// HTTP/2 can copy the first regular Host into r.Host when :authority
+	// is absent. Count it with the other Host fields in that case.
+	total := int64(len(r.Host))
+	if r.ProtoMajor == 2 && r.Header.Get("Host") == r.Host {
+		total = 0
+	}
+	if total > s.cfg.maxHeaderValueSize || total > s.cfg.maxRequestHeaderValuesSize {
+		return true
+	}
+	for _, values := range r.Header {
+		var size int64
+		for _, value := range values {
+			n := int64(len(value))
+			size += n
+			total += n
+			if size > s.cfg.maxHeaderValueSize || total > s.cfg.maxRequestHeaderValuesSize {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ServeHTTP serves an HTTP request.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.requests.Add(1)
@@ -142,6 +166,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		completed = true
 	}()
+	if s.headersTooLarge(r) {
+		http.Error(w, "request header fields too large", http.StatusRequestHeaderFieldsTooLarge)
+		return
+	}
+
 	r.Header.Del("X-Tls-Fingerprint-Ja4")
 	if ja4 != "" {
 		r.Header.Set("X-Tls-Fingerprint-Ja4", ja4)
